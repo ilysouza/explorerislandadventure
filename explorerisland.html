@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Explorer Island Adventures</title>
+    <style>
+        :root {
+            --primary: #f1c40f;
+            --bg: #1a1a2e;
+            --panel: rgba(26, 26, 46, 0.9);
+            --text: #ffffff;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+        }
+        #game-container {
+            position: relative;
+            box-shadow: 0 0 100px rgba(0,0,0,0.6);
+            border: 4px solid #34495e;
+            border-radius: 12px;
+            background: #000;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .stat-box {
+            position: absolute;
+            top: 20px;
+            color: white;
+            font-weight: bold;
+            font-size: 14px;
+            background: var(--panel);
+            padding: 8px 16px;
+            border-radius: 20px;
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        #progress-container { left: 20px; color: var(--primary); }
+        #inventory-container { right: 20px; }
+        
+        #area-banner {
+            position: absolute;
+            top: 70px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.4);
+            color: white;
+            padding: 4px 12px;
+            border-radius: 8px;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        /* Diálogo e Escolhas */
+        #dialog-container {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 85%;
+            background: linear-gradient(135deg, #2c3e50, #1a1a2e);
+            border: 3px solid var(--primary);
+            padding: 20px;
+            color: white;
+            display: none;
+            border-radius: 15px;
+            pointer-events: all;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+        }
+        #dialog-name { color: var(--primary); font-size: 14px; margin-bottom: 5px; font-weight: 900; }
+        #dialog-text { font-size: 16px; margin-bottom: 15px; line-height: 1.4; }
+        #choices-container { display: flex; gap: 10px; flex-wrap: wrap; }
+        .choice-btn {
+            background: rgba(255,255,255,0.1);
+            border: 1px solid var(--primary);
+            color: white;
+            padding: 8px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+        .choice-btn:hover { background: var(--primary); color: #000; }
+
+        .quest-toast {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: var(--primary);
+            color: #000;
+            padding: 15px 30px;
+            border-radius: 30px;
+            font-weight: 800;
+            display: none;
+            animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes popIn { from { transform: translate(-50%, -50%) scale(0); } to { transform: translate(-50%, -50%) scale(1); } }
+
+        /* HUD do Minigame */
+        #minigame-hud {
+            position: absolute;
+            top: 120px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 8px 20px;
+            border-radius: 30px;
+            font-size: 24px;
+            font-weight: bold;
+            display: none;
+            align-items: center;
+            gap: 20px;
+            border: 2px solid var(--primary);
+            pointer-events: none;
+        }
+        #minigame-timer { color: #ffdd44; min-width: 60px; text-align: center; }
+        #minigame-progress { color: #a0ffa0; }
+
+        /* Dica de navegação */
+        #nav-hint {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.5);
+            color: #aaa;
+            padding: 4px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    <div id="ui-layer">
+        <div id="progress-container" class="stat-box">🏆 Brilhos: <span id="brilhos-count">0</span>/8</div>
+        <div id="inventory-container" class="stat-box">🎒 <span id="inventory-list">Vazio</span></div>
+        <div id="area-banner">Iniciando...</div>
+        
+        <div id="minigame-hud">
+            <span>⏱️</span><span id="minigame-timer">30s</span>
+            <span>🎯</span><span id="minigame-progress">0/4</span>
+        </div>
+
+        <div id="dialog-container">
+            <div id="dialog-name">NOME</div>
+            <div id="dialog-text">Texto do diálogo aqui...</div>
+            <div id="choices-container"></div>
+        </div>
+
+        <div id="quest-toast" class="quest-toast">MISSÃO CONCLUÍDA! ✨</div>
+        <div id="nav-hint">Use WASD ou Setas para mover • Espaço para interagir</div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = 800;
+    canvas.height = 600;
+
+    // --- ELEMENTOS DE UI ---
+    const brilhosCountElem = document.getElementById('brilhos-count');
+    const inventoryListElem = document.getElementById('inventory-list');
+    const areaBannerElem = document.getElementById('area-banner');
+    const dialogContainer = document.getElementById('dialog-container');
+    const questToast = document.getElementById('quest-toast');
+    const minigameHUD = document.getElementById('minigame-hud');
+    const minigameTimer = document.getElementById('minigame-timer');
+    const minigameProgress = document.getElementById('minigame-progress');
+    const navHint = document.getElementById('nav-hint');
+
+    // --- ESTADO DO JOGO ---
+    let gameState = 'EXPLORING'; // EXPLORING, DIALOG, CHALLENGE
+    let frameCount = 0;
+    let currentMap = { x: 0, y: 0 };
+    let inventory = [];
+    let particles = [];
+    let completedQuests = []; 
+    let activeQuests = {}; 
+    let brilhosCollected = 0;
+    const TOTAL_BRILHOS = 8;
+
+    const PALETTE = {
+        grass: '#55a630', sand: '#f4d35e', water: '#00b4d8', snow: '#edf2f4',
+        path: '#dcc09a', player: '#ff9f1c', tree: '#386641', accent: '#f1c40f'
+    };
+
+    const areas = {
+        '0,0': { name: "Vila da Harmonia", color: PALETTE.grass },
+        '1,0': { name: "Floresta Esmeralda", color: '#4a914a' },
+        '0,1': { name: "Baía do Sol", color: PALETTE.sand },
+        '1,1': { name: "Cume Gelado", color: PALETTE.snow }
+    };
+
+    // --- SISTEMA DE QUESTS ---
+    const QUEST_DATA = {
+        'vila_welcome': {
+            id: 'vila_welcome', title: 'Boas-vindas', description: 'Fale com o Velho Sábio na Vila.',
+            target: 'NPC_SABIO', type: 'TALK', reward: 'BRILHO_VILA'
+        },
+        'floresta_maca': {
+            id: 'floresta_maca', title: 'Colheita Vermelha', description: 'Colete 3 maçãs para o Tanuki.',
+            target: 'Maçã', count: 3, type: 'COLLECT', reward: 'BRILHO_FLORESTA'
+        },
+        'praia_concha': {
+            id: 'praia_concha', title: 'Tesouros do Mar', description: 'Encontre 2 conchas brancas.',
+            target: 'Concha', count: 2, type: 'COLLECT', reward: 'BRILHO_PRAIA'
+        },
+        'montanha_neve': {
+            id: 'montanha_neve', title: 'Espírito do Gelo', description: 'Encontre o Cristal de Gelo no topo.',
+            target: 'Cristal', count: 1, type: 'COLLECT', reward: 'BRILHO_MONTANHA'
+        }
+    };
+
+    // --- ENTIDADES ---
+    const player = {
+        x: 400, y: 300, w: 30, h: 30, vx: 0, vy: 0,
+        speed: 4.5, friction: 0.82, isMoving: false
+    };
+
+    // NPCs
+    const worldNPCs = [
+        { 
+            id: 'NPC_SABIO', mapX: 0, mapY: 0, x: 250, y: 250, name: "Velho Sábio", 
+            color: '#a0522d', headColor: '#d2b48c',
+            getDialog: () => {
+                if (!completedQuests.includes('vila_welcome')) {
+                    return {
+                        text: "Bem-vindo! Para provar que é um herói, você precisa coletar os 4 Brilhos Sagrados da ilha. Quer começar pela Vila?",
+                        choices: [
+                            { text: "Sim, aceito!", action: () => startQuest('vila_welcome') },
+                            { text: "Ainda não.", action: () => {} }
+                        ]
+                    };
+                } else if (!mainChallenges['0,0'].completed) {
+                    return {
+                        text: "Você já provou seu valor. Quer testar sua memória em um jogo?",
+                        choices: [
+                            { text: "Jogar Jogo da Memória", action: () => startMemoryGame() },
+                            { text: "Depois.", action: () => {} }
+                        ]
+                    };
+                } else {
+                    return { text: "Obrigado por ajudar a vila! A memória dos antigos está segura.", choices: [] };
+                }
+            }
+        },
+        { 
+            id: 'NPC_TANUKI', mapX: 1, mapY: 0, x: 400, y: 300, name: "Tanuki Faminto", 
+            color: '#7f4f24', headColor: '#ede0d4',
+            getDialog: () => {
+                if (completedQuests.includes('floresta_maca')) return { text: "Essas maçãs estavam deliciosas! Obrigado.", choices: [] };
+                if (activeQuests['floresta_maca']) {
+                    const count = inventory.filter(i => i === 'Maçã').length;
+                    if (count >= 3) return { text: "Uau! Você trouxe as 3 maçãs!", choices: [{ text: "Entregar", action: () => completeQuest('floresta_maca') }] };
+                    return { text: `Você ainda só tem ${count} maçãs. Preciso de 3!`, choices: [] };
+                }
+                return {
+                    text: "Ei! Estou com muita fome... Poderia me trazer 3 maçãs vermelhas desta floresta?",
+                    choices: [
+                        { text: "Com certeza!", action: () => startQuest('floresta_maca') },
+                        { text: "Agora não.", action: () => {} }
+                    ]
+                };
+            }
+        },
+        { 
+            id: 'NPC_KAPPA', mapX: 0, mapY: 1, x: 500, y: 350, name: "Mestre Kappa", 
+            color: '#2d6a4f', headColor: '#95d5b2',
+            getDialog: () => {
+                if (completedQuests.includes('praia_concha')) return { text: "As conchas brilham na minha coleção!", choices: [] };
+                if (activeQuests['praia_concha']) {
+                    const count = inventory.filter(i => i === 'Concha').length;
+                    if (count >= 2) return { text: "Belo achado! Essas conchas são raras.", choices: [{ text: "Entregar", action: () => completeQuest('praia_concha') }] };
+                    return { text: "A maré traz as conchas... procure bem!", choices: [] };
+                }
+                return {
+                    text: "O mar está agitado hoje. Me ajude a recuperar 2 conchas perdidas?",
+                    choices: [{ text: "Vou procurar!", action: () => startQuest('praia_concha') }, { text: "Talvez depois.", action: () => {} }]
+                };
+            }
+        },
+        { 
+            id: 'NPC_ESPIRITO', mapX: 1, mapY: 1, x: 400, y: 200, name: "Espirito Gelado", 
+            color: '#4895ef', headColor: '#caf0f8',
+            getDialog: () => {
+                if (completedQuests.includes('montanha_neve')) return { text: "O equilíbrio térmico foi restaurado.", choices: [] };
+                if (activeQuests['montanha_neve']) {
+                    if (inventory.includes('Cristal')) return { text: "O Cristal! Minhas forças retornaram.", choices: [{ text: "Dar Cristal", action: () => completeQuest('montanha_neve') }] };
+                    return { text: "O cristal deve estar em algum lugar nesta neve branca...", choices: [] };
+                }
+                return {
+                    text: "Sinto um calor estranho... Preciso do Cristal de Gelo Sagrado para esfriar a montanha.",
+                    choices: [{ text: "Eu busco!", action: () => startQuest('montanha_neve') }]
+                };
+            }
+        }
+    ];
+
+    // Estruturas que iniciam minigames principais
+    const mainChallenges = {
+        '0,0': { // Memória na Vila
+            completed: false,
+            activator: { x: 250, y: 250, type: 'NPC', npcId: 'NPC_SABIO' } // usa o diálogo do sábio
+        },
+        '1,0': { // Tiro ao Alvo na Floresta
+            completed: false,
+            activator: { x: 650, y: 150, type: 'STRUCTURE', name: 'Alvo de Treino', color: '#8B4513' }
+        },
+        '0,1': { // Pesca na Praia
+            completed: false,
+            activator: { x: 150, y: 400, type: 'STRUCTURE', name: 'Pescador', color: '#4169E1' }
+        },
+        '1,1': { // Empurre o Cristal na Montanha
+            completed: false,
+            activator: { x: 600, y: 450, type: 'STRUCTURE', name: 'Totem Glacial', color: '#4ea8de' }
+        }
+    };
+
+    // Totens de agilidade (desafios secundários, não contam para os 8 brilhos)
+    const agilityTotems = [
+        { id: 'agility_vila', mapX: 0, mapY: 0, x: 550, y: 200, name: "Totem da Agilidade", color: '#9c89b8', headColor: '#e0aaff',
+          description: "Colete 5 estrelas em 15 segundos!", targetCount: 5, timeLimit: 15, completed: false },
+        { id: 'agility_floresta', mapX: 1, mapY: 0, x: 200, y: 500, name: "Totem da Velocidade", color: '#2a9d8f', headColor: '#a8dadc',
+          description: "Colete 5 folhas mágicas em 12 segundos!", targetCount: 5, timeLimit: 12, completed: false },
+        { id: 'agility_praia', mapX: 0, mapY: 1, x: 650, y: 150, name: "Totem das Marés", color: '#0077b6', headColor: '#90e0ef',
+          description: "Colete 5 pérolas em 14 segundos!", targetCount: 5, timeLimit: 14, completed: false },
+        { id: 'agility_montanha', mapX: 1, mapY: 1, x: 150, y: 150, name: "Totem Glacial", color: '#4ea8de', headColor: '#caf0f8',
+          description: "Colete 5 cristais em 10 segundos!", targetCount: 5, timeLimit: 10, completed: false }
+    ];
+
+    // Colecionáveis normais
+    let collectibles = [
+        { mapX: 1, mapY: 0, x: 200, y: 150, type: 'Maçã', color: '#e63946' },
+        { mapX: 1, mapY: 0, x: 150, y: 450, type: 'Maçã', color: '#e63946' },
+        { mapX: 1, mapY: 0, x: 650, y: 200, type: 'Maçã', color: '#e63946' },
+        { mapX: 1, mapY: 0, x: 600, y: 500, type: 'Maçã', color: '#e63946' },
+        { mapX: 0, mapY: 1, x: 200, y: 500, type: 'Concha', color: '#ffffff' },
+        { mapX: 0, mapY: 1, x: 600, y: 480, type: 'Concha', color: '#ffffff' },
+        { mapX: 1, mapY: 1, x: 200, y: 400, type: 'Cristal', color: '#bde0fe' }
+    ];
+
+    // Decoração procedural
+    const scenery = {};
+    function getScenery(mx, my) {
+        const key = `${mx},${my}`;
+        if (scenery[key]) return scenery[key];
+        const items = [];
+        for(let i=0; i<30; i++) {
+            items.push({ x: Math.random()*800, y: Math.random()*600, size: 10 + Math.random()*15 });
+        }
+        scenery[key] = items; return items;
+    }
+
+    // --- ESTADO DOS MINIGAMES PRINCIPAIS ---
+    let currentMainGame = null; // 'memory', 'archery', 'fishing', 'push'
+    let gameData = {}; // dados específicos de cada minigame
+
+    // --- FUNÇÕES DE QUESTS ---
+    function startQuest(id) {
+        if (!activeQuests[id] && !completedQuests.includes(id)) {
+            activeQuests[id] = true;
+            closeDialog();
+            if (QUEST_DATA[id].type === 'TALK' && id === 'vila_welcome') {
+                completeQuest(id);
+            }
+        }
+    }
+
+    function completeQuest(id) {
+        completedQuests.push(id);
+        delete activeQuests[id];
+        brilhosCollected++;
+        
+        const q = QUEST_DATA[id];
+        if (q.type === 'COLLECT') {
+            for(let i=0; i<q.count; i++) {
+                const idx = inventory.indexOf(q.target);
+                if (idx > -1) inventory.splice(idx, 1);
+            }
+        }
+
+        showToast("✨ MISSÃO CONCLUÍDA! ✨");
+        createParticle(player.x, player.y, PALETTE.accent);
+        updateUI();
+        closeDialog();
+    }
+
+    function showToast(text = "MISSÃO CONCLUÍDA! ✨") {
+        questToast.textContent = text;
+        questToast.style.display = 'block';
+        setTimeout(() => questToast.style.display = 'none', 3000);
+    }
+
+    // --- DIÁLOGO ---
+    function openDialog(npc) {
+        gameState = 'DIALOG';
+        const dialogData = npc.getDialog();
+        document.getElementById('dialog-name').innerText = npc.name;
+        document.getElementById('dialog-text').innerText = dialogData.text;
+        const choicesElem = document.getElementById('choices-container');
+        choicesElem.innerHTML = '';
+
+        if (dialogData.choices.length === 0) {
+            const btn = document.createElement('button');
+            btn.className = 'choice-btn';
+            btn.innerText = "Sair (Espaço)";
+            btn.onclick = closeDialog;
+            choicesElem.appendChild(btn);
+        } else {
+            dialogData.choices.forEach(c => {
+                const btn = document.createElement('button');
+                btn.className = 'choice-btn';
+                btn.innerText = c.text;
+                btn.onclick = c.action;
+                choicesElem.appendChild(btn);
+            });
+        }
+        dialogContainer.style.display = 'block';
+    }
+
+    function closeDialog() {
+        gameState = 'EXPLORING';
+        dialogContainer.style.display = 'none';
+    }
+
+    // --- MINIGAMES PRINCIPAIS ---
+    
+    // 1. Jogo da Memória (Vila)
+    function startMemoryGame() {
+        if (mainChallenges['0,0'].completed) {
+            showToast("Você já completou o Jogo da Memória!");
+            return;
+        }
+        closeDialog();
+        gameState = 'CHALLENGE';
+        currentMainGame = 'memory';
+        
+        const symbols = ['🍎', '🍌', '🍒', '🍇', '🍎', '🍌', '🍒', '🍇'];
+        // Embaralhar
+        for (let i = symbols.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [symbols[i], symbols[j]] = [symbols[j], symbols[i]];
+        }
+        
+        gameData = {
+            cards: symbols.map((symbol, index) => ({
+                symbol, flipped: false, matched: false, index
+            })),
+            firstIndex: null,
+            secondIndex: null,
+            lock: false,
+            pairsFound: 0,
+            timeLimit: 30,
+            startTime: performance.now()
+        };
+        
+        minigameHUD.style.display = 'flex';
+        minigameTimer.textContent = '30s';
+        minigameProgress.textContent = '0/4';
+    }
+
+    // 2. Tiro ao Alvo (Floresta)
+    function startArcheryGame() {
+        if (mainChallenges['1,0'].completed) {
+            showToast("Você já completou o Tiro ao Alvo!");
+            return;
+        }
+        gameState = 'CHALLENGE';
+        currentMainGame = 'archery';
+        
+        // 5 alvos móveis
+        const targets = [];
+        for (let i = 0; i < 5; i++) {
+            targets.push({
+                x: 100 + Math.random() * 600,
+                y: 100 + Math.random() * 400,
+                vx: (Math.random() - 0.5) * 3,
+                vy: (Math.random() - 0.5) * 3,
+                radius: 25,
+                hit: false
+            });
+        }
+        
+        gameData = {
+            targets,
+            hits: 0,
+            timeLimit: 20,
+            startTime: performance.now(),
+            projectile: null // { x, y, vx, vy }
+        };
+        
+        minigameHUD.style.display = 'flex';
+        minigameTimer.textContent = '20s';
+        minigameProgress.textContent = '0/5';
+    }
+
+    // 3. Pesca Rápida (Praia)
+    function startFishingGame() {
+        if (mainChallenges['0,1'].completed) {
+            showToast("Você já completou a Pesca!");
+            return;
+        }
+        gameState = 'CHALLENGE';
+        currentMainGame = 'fishing';
+        
+        gameData = {
+            fishes: [],
+            caught: 0,
+            timeLimit: 25,
+            startTime: performance.now(),
+            spawnTimer: 0
+        };
+        
+        minigameHUD.style.display = 'flex';
+        minigameTimer.textContent = '25s';
+        minigameProgress.textContent = '0/5';
+    }
+
+    // 4. Empurre o Cristal (Montanha)
+    function startPushGame() {
+        if (mainChallenges['1,1'].completed) {
+            showToast("Você já completou o Empurre o Cristal!");
+            return;
+        }
+        gameState = 'CHALLENGE';
+        currentMainGame = 'push';
+        
+        // Bloco de gelo e objetivo
+        gameData = {
+            block: { x: 200, y: 300, w: 50, h: 50 },
+            goal: { x: 600, y: 300, w: 60, h: 60 },
+            timeLimit: 40,
+            startTime: performance.now()
+        };
+        
+        minigameHUD.style.display = 'flex';
+        minigameTimer.textContent = '40s';
+        minigameProgress.textContent = 'Empurre o bloco azul até o altar amarelo';
+    }
+
+    // Função para finalizar minigame principal com sucesso
+    function completeMainChallenge(mapKey) {
+        mainChallenges[mapKey].completed = true;
+        brilhosCollected++;
+        showToast("🏆 DESAFIO CONCLUÍDO! +1 Brilho!");
+        createParticle(player.x, player.y, '#ffd700');
+        updateUI();
+        
+        gameState = 'EXPLORING';
+        currentMainGame = null;
+        gameData = {};
+        minigameHUD.style.display = 'none';
+    }
+
+    // --- INTERAÇÕES GERAIS ---
+    function checkInteractions() {
+        if (gameState !== 'EXPLORING') return;
+        
+        // NPCs
+        worldNPCs.forEach(npc => {
+            if (npc.mapX === currentMap.x && npc.mapY === currentMap.y) {
+                if (Math.hypot(player.x - npc.x, player.y - npc.y) < 70) {
+                    openDialog(npc);
+                }
+            }
+        });
+        
+        // Estruturas de desafio principal
+        const mapKey = `${currentMap.x},${currentMap.y}`;
+        const challenge = mainChallenges[mapKey];
+        if (challenge && !challenge.completed) {
+            const act = challenge.activator;
+            if (act.type === 'STRUCTURE') {
+                if (Math.hypot(player.x - act.x, player.y - act.y) < 60) {
+                    if (mapKey === '1,0') startArcheryGame();
+                    else if (mapKey === '0,1') startFishingGame();
+                    else if (mapKey === '1,1') startPushGame();
+                }
+            }
+        }
+        
+        // Totens de agilidade
+        agilityTotems.forEach(totem => {
+            if (totem.mapX === currentMap.x && totem.mapY === currentMap.y && !totem.completed) {
+                if (Math.hypot(player.x - totem.x, player.y - totem.y) < 60) {
+                    startAgilityChallenge(totem);
+                }
+            }
+        });
+    }
+
+    // Desafio de agilidade (secundário)
+    let agilityChallenge = null;
+    let agilityItems = [];
+    let agilityCollected = 0;
+    
+    function startAgilityChallenge(totem) {
+        if (gameState !== 'EXPLORING') return;
+        gameState = 'CHALLENGE';
+        currentMainGame = 'agility';
+        agilityChallenge = totem;
+        agilityCollected = 0;
+        agilityItems = [];
+        for (let i = 0; i < totem.targetCount; i++) {
+            agilityItems.push({
+                x: 100 + Math.random() * 600,
+                y: 100 + Math.random() * 400,
+                collected: false
+            });
+        }
+        gameData = {
+            startTime: performance.now(),
+            timeLimit: totem.timeLimit
+        };
+        minigameHUD.style.display = 'flex';
+        updateAgilityHUD();
+    }
+
+    function updateAgilityHUD() {
+        if (!agilityChallenge) return;
+        const remaining = Math.max(0, (agilityChallenge.timeLimit - (performance.now() - gameData.startTime) / 1000)).toFixed(1);
+        minigameTimer.textContent = `${remaining}s`;
+        minigameProgress.textContent = `${agilityCollected}/${agilityChallenge.targetCount}`;
+    }
+
+    // --- INPUTS ---
+    const keys = {};
+    window.addEventListener('keydown', e => {
+        keys[e.code] = true;
+        if (e.code === 'Space') {
+            if (gameState === 'DIALOG') {
+                const choices = document.getElementById('choices-container').children;
+                if (choices.length === 1 && choices[0].innerText.includes("Sair")) closeDialog();
+            } else if (gameState === 'EXPLORING') {
+                checkInteractions();
+            }
+        }
+        if (e.code === 'Escape' && gameState === 'CHALLENGE') {
+            // Sair do minigame
+            gameState = 'EXPLORING';
+            currentMainGame = null;
+            agilityChallenge = null;
+            minigameHUD.style.display = 'none';
+        }
+    });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    // Mouse para tiro ao alvo
+    canvas.addEventListener('click', e => {
+        if (gameState === 'CHALLENGE' && currentMainGame === 'archery') {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            // Disparar projétil do jogador
+            const dx = mouseX - player.x;
+            const dy = mouseY - player.y;
+            const len = Math.hypot(dx, dy);
+            if (len > 0) {
+                gameData.projectile = {
+                    x: player.x, y: player.y,
+                    vx: (dx / len) * 8,
+                    vy: (dy / len) * 8,
+                    radius: 5
+                };
+            }
+        }
+    });
+
+    // --- MOTOR GRÁFICO ---
+    function createParticle(x, y, color) {
+        for(let i=0; i<15; i++) {
+            particles.push({
+                x, y,
+                vx: (Math.random()-0.5)*8,
+                vy: (Math.random()-0.5)*8,
+                life: 1.0, color
+            });
+        }
+    }
+
+    function drawPlayer() {
+        const bounce = player.isMoving ? Math.sin(frameCount * 0.25) * 4 : 0;
+        ctx.save();
+        ctx.translate(player.x, player.y + bounce);
+        
+        ctx.fillStyle = 'rgba(0,0,0,0.2)';
+        ctx.beginPath(); ctx.ellipse(0, 15 - bounce, 12, 6, 0, 0, Math.PI*2); ctx.fill();
+
+        ctx.fillStyle = PALETTE.player;
+        ctx.beginPath();
+        ctx.roundRect(-15, -18, 30, 32, 10);
+        ctx.fill();
+
+        ctx.fillStyle = 'white';
+        ctx.beginPath(); ctx.arc(-6, -8, 4, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(6, -8, 4, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = 'black';
+        ctx.beginPath(); ctx.arc(-6, -8, 2, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(6, -8, 2, 0, Math.PI*2); ctx.fill();
+
+        ctx.restore();
+    }
+
+    function drawNPCs() {
+        worldNPCs.forEach(npc => {
+            if (npc.mapX === currentMap.x && npc.mapY === currentMap.y) {
+                const hover = Math.sin(frameCount * 0.1) * 3;
+                
+                if (Math.hypot(player.x - npc.x, player.y - npc.y) < 70) {
+                    ctx.fillStyle = 'white';
+                    ctx.beginPath(); ctx.arc(npc.x, npc.y - 55 + hover, 10, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = 'black'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+                    ctx.fillText("!", npc.x, npc.y - 51 + hover);
+                }
+
+                ctx.fillStyle = npc.color;
+                ctx.beginPath(); ctx.roundRect(npc.x-15, npc.y, 30, 20, 5); ctx.fill();
+                ctx.fillStyle = npc.headColor;
+                ctx.beginPath(); ctx.arc(npc.x, npc.y - 10 + hover, 14, 0, Math.PI*2); ctx.fill();
+                
+                ctx.fillStyle = 'white'; ctx.font = '10px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(npc.name, npc.x, npc.y - 30);
+            }
+        });
+        
+        // Estruturas de desafio principal
+        const mapKey = `${currentMap.x},${currentMap.y}`;
+        const challenge = mainChallenges[mapKey];
+        if (challenge && !challenge.completed && challenge.activator.type === 'STRUCTURE') {
+            const act = challenge.activator;
+            const hover = Math.sin(frameCount * 0.08) * 3;
+            
+            if (Math.hypot(player.x - act.x, player.y - act.y) < 60) {
+                ctx.fillStyle = '#ffd700';
+                ctx.beginPath(); ctx.arc(act.x, act.y - 35 + hover, 12, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = 'black'; ctx.font = 'bold 14px Arial'; ctx.textAlign = 'center';
+                ctx.fillText("!", act.x, act.y - 31 + hover);
+            }
+            
+            ctx.fillStyle = act.color;
+            ctx.beginPath(); ctx.roundRect(act.x-20, act.y-10, 40, 40, 8); ctx.fill();
+            ctx.fillStyle = 'white';
+            ctx.font = 'bold 16px Arial';
+            ctx.textAlign = 'center';
+            if (mapKey === '1,0') ctx.fillText("🎯", act.x, act.y + 6);
+            else if (mapKey === '0,1') ctx.fillText("🎣", act.x, act.y + 6);
+            else if (mapKey === '1,1') ctx.fillText("❄️", act.x, act.y + 6);
+            
+            ctx.fillStyle = 'white';
+            ctx.font = '9px Arial';
+            ctx.fillText(act.name, act.x, act.y - 20);
+        }
+        
+        // Totens de agilidade
+        agilityTotems.forEach(totem => {
+            if (totem.mapX === currentMap.x && totem.mapY === currentMap.y) {
+                const hover = Math.sin(frameCount * 0.08) * 3;
+                
+                if (Math.hypot(player.x - totem.x, player.y - totem.y) < 60 && !totem.completed) {
+                    ctx.fillStyle = '#ffd700';
+                    ctx.beginPath(); ctx.arc(totem.x, totem.y - 45 + hover, 12, 0, Math.PI*2); ctx.fill();
+                    ctx.fillStyle = 'black'; ctx.font = 'bold 14px Arial'; ctx.textAlign = 'center';
+                    ctx.fillText("!", totem.x, totem.y - 41 + hover);
+                }
+                
+                ctx.fillStyle = totem.color;
+                ctx.beginPath(); ctx.roundRect(totem.x-12, totem.y, 24, 35, 6); ctx.fill();
+                ctx.fillStyle = totem.headColor;
+                ctx.beginPath(); ctx.arc(totem.x, totem.y - 5 + hover, 16, 0, Math.PI*2); ctx.fill();
+                
+                ctx.fillStyle = '#fff9c4';
+                ctx.font = 'bold 14px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText("⚡", totem.x, totem.y - 3 + hover);
+                
+                ctx.fillStyle = 'white';
+                ctx.font = '9px Arial';
+                ctx.fillText(totem.name, totem.x, totem.y - 25);
+                
+                if (totem.completed) {
+                    ctx.fillStyle = '#00ff00';
+                    ctx.font = 'bold 16px Arial';
+                    ctx.fillText("✓", totem.x, totem.y - 30);
+                }
+            }
+        });
+    }
+
+    function drawCollectibles() {
+        // Itens normais
+        collectibles.forEach((item, idx) => {
+            if (item.mapX === currentMap.x && item.mapY === currentMap.y) {
+                const hover = Math.sin(frameCount * 0.15) * 4;
+                ctx.fillStyle = item.color;
+                ctx.shadowBlur = 10; ctx.shadowColor = item.color;
+                ctx.beginPath(); ctx.arc(item.x, item.y + hover, 8, 0, Math.PI*2); ctx.fill();
+                ctx.shadowBlur = 0;
+
+                if (gameState === 'EXPLORING' && Math.hypot(player.x - item.x, player.y - item.y) < 35) {
+                    inventory.push(item.type);
+                    createParticle(item.x, item.y, item.color);
+                    collectibles.splice(idx, 1);
+                    updateUI();
+                }
+            }
+        });
+    }
+
+    // Desenho dos minigames principais
+    function drawMinigame() {
+        if (gameState !== 'CHALLENGE') return;
+        
+        if (currentMainGame === 'memory') {
+            // Desenha cartas
+            const cards = gameData.cards;
+            const cardW = 80, cardH = 100;
+            const startX = 200, startY = 150;
+            
+            for (let i = 0; i < cards.length; i++) {
+                const col = i % 4;
+                const row = Math.floor(i / 4);
+                const x = startX + col * (cardW + 10);
+                const y = startY + row * (cardH + 10);
+                const card = cards[i];
+                
+                ctx.fillStyle = card.flipped || card.matched ? '#fff' : '#8B4513';
+                ctx.fillRect(x, y, cardW, cardH);
+                ctx.strokeStyle = '#000';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(x, y, cardW, cardH);
+                
+                if (card.flipped || card.matched) {
+                    ctx.font = '40px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillStyle = '#000';
+                    ctx.fillText(card.symbol, x + cardW/2, y + cardH/2 + 15);
+                }
+            }
+        } else if (currentMainGame === 'archery') {
+            // Desenha alvos
+            gameData.targets.forEach(t => {
+                if (!t.hit) {
+                    ctx.fillStyle = '#DC143C';
+                    ctx.beginPath();
+                    ctx.arc(t.x, t.y, t.radius, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.fillStyle = '#FFF';
+                    ctx.beginPath();
+                    ctx.arc(t.x, t.y, t.radius-5, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.fillStyle = '#DC143C';
+                    ctx.beginPath();
+                    ctx.arc(t.x, t.y, t.radius-10, 0, Math.PI*2);
+                    ctx.fill();
+                }
+            });
+            // Projétil
+            if (gameData.projectile) {
+                ctx.fillStyle = '#FFD700';
+                ctx.beginPath();
+                ctx.arc(gameData.projectile.x, gameData.projectile.y, 5, 0, Math.PI*2);
+                ctx.fill();
+            }
+        } else if (currentMainGame === 'fishing') {
+            // Peixes
+            gameData.fishes.forEach(f => {
+                ctx.fillStyle = '#FF8C00';
+                ctx.beginPath();
+                ctx.ellipse(f.x, f.y, 15, 8, 0, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(f.x-5, f.y-3, 2, 0, Math.PI*2);
+                ctx.fill();
+            });
+        } else if (currentMainGame === 'push') {
+            // Bloco de gelo
+            ctx.fillStyle = '#00BFFF';
+            ctx.fillRect(gameData.block.x, gameData.block.y, gameData.block.w, gameData.block.h);
+            // Objetivo
+            ctx.fillStyle = '#FFD700';
+            ctx.globalAlpha = 0.5;
+            ctx.fillRect(gameData.goal.x, gameData.goal.y, gameData.goal.w, gameData.goal.h);
+            ctx.globalAlpha = 1.0;
+            ctx.strokeStyle = '#FFA500';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(gameData.goal.x, gameData.goal.y, gameData.goal.w, gameData.goal.h);
+        } else if (currentMainGame === 'agility') {
+            // Itens de agilidade
+            agilityItems.forEach(item => {
+                if (!item.collected) {
+                    ctx.fillStyle = '#FFD700';
+                    ctx.shadowBlur = 15; ctx.shadowColor = '#FFAA00';
+                    ctx.beginPath();
+                    ctx.arc(item.x, item.y, 9, 0, Math.PI*2);
+                    ctx.fill();
+                    ctx.fillStyle = 'white';
+                    ctx.font = '16px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText("⭐", item.x, item.y + 6);
+                    ctx.shadowBlur = 0;
+                }
+            });
+        }
+    }
+
+    function updateUI() {
+        brilhosCountElem.innerText = brilhosCollected;
+        const displayInv = [...new Set(inventory)];
+        inventoryListElem.innerText = displayInv.length > 0 ? displayInv.join(', ') : 'Vazio';
+        areaBannerElem.innerText = areas[`${currentMap.x},${currentMap.y}`].name;
+    }
+
+    function update() {
+        // Atualiza HUD de minigame
+        if (gameState === 'CHALLENGE') {
+            const elapsed = (performance.now() - gameData.startTime) / 1000;
+            let timeLeft = gameData.timeLimit - elapsed;
+            
+            if (timeLeft <= 0) {
+                // Falha
+                showToast("⏰ Tempo esgotado!");
+                gameState = 'EXPLORING';
+                currentMainGame = null;
+                agilityChallenge = null;
+                minigameHUD.style.display = 'none';
+                return;
+            }
+            
+            minigameTimer.textContent = `${timeLeft.toFixed(1)}s`;
+            
+            // Lógica específica de cada minigame
+            if (currentMainGame === 'memory') {
+                // Já tratado nos cliques (vamos adicionar handler de clique depois)
+                // Por enquanto, sem interação via clique nas cartas (precisa de listener de canvas)
+                // Vou adicionar um listener separado para o memory
+            } else if (currentMainGame === 'archery') {
+                // Move alvos
+                gameData.targets.forEach(t => {
+                    if (!t.hit) {
+                        t.x += t.vx;
+                        t.y += t.vy;
+                        if (t.x < 30 || t.x > 770) t.vx *= -1;
+                        if (t.y < 30 || t.y > 570) t.vy *= -1;
+                    }
+                });
+                // Move projétil
+                if (gameData.projectile) {
+                    const p = gameData.projectile;
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    // Colisão com alvos
+                    gameData.targets.forEach(t => {
+                        if (!t.hit && Math.hypot(p.x - t.x, p.y - t.y) < t.radius + 5) {
+                            t.hit = true;
+                            gameData.hits++;
+                            minigameProgress.textContent = `${gameData.hits}/5`;
+                            createParticle(t.x, t.y, '#FFD700');
+                            if (gameData.hits >= 5) {
+                                completeMainChallenge('1,0');
+                            }
+                        }
+                    });
+                    // Remove projétil se sair da tela
+                    if (p.x < 0 || p.x > 800 || p.y < 0 || p.y > 600) {
+                        gameData.projectile = null;
+                    }
+                }
+            } else if (currentMainGame === 'fishing') {
+                // Spawn de peixes
+                if (!gameData.spawnTimer) gameData.spawnTimer = 0;
+                gameData.spawnTimer--;
+                if (gameData.spawnTimer <= 0 && gameData.fishes.length < 8) {
+                    gameData.fishes.push({
+                        x: 50 + Math.random() * 700,
+                        y: 50 + Math.random() * 500,
+                        life: 1.0
+                    });
+                    gameData.spawnTimer = 30;
+                }
+                // Peixes somem com o tempo
+                gameData.fishes = gameData.fishes.filter(f => {
+                    f.life -= 0.005;
+                    return f.life > 0;
+                });
+                // Coleta por proximidade
+                gameData.fishes.forEach((f, idx) => {
+                    if (Math.hypot(player.x - f.x, player.y - f.y) < 40) {
+                        gameData.fishes.splice(idx, 1);
+                        gameData.caught++;
+                        minigameProgress.textContent = `${gameData.caught}/5`;
+                        createParticle(f.x, f.y, '#FF8C00');
+                        if (gameData.caught >= 5) {
+                            completeMainChallenge('0,1');
+                        }
+                    }
+                });
+            } else if (currentMainGame === 'push') {
+                // Movimento do bloco pelo jogador (empurrar)
+                const block = gameData.block;
+                const playerRect = { x: player.x-15, y: player.y-18, w: 30, h: 32 };
+                // Verifica colisão e empurra
+                if (playerRect.x < block.x + block.w && playerRect.x + playerRect.w > block.x &&
+                    playerRect.y < block.y + block.h && playerRect.y + playerRect.h > block.y) {
+                    // Empurra na direção do movimento do jogador
+                    if (player.vx > 0) block.x += 2;
+                    else if (player.vx < 0) block.x -= 2;
+                    if (player.vy > 0) block.y += 2;
+                    else if (player.vy < 0) block.y -= 2;
+                    
+                    // Limites da tela
+                    block.x = Math.max(0, Math.min(800 - block.w, block.x));
+                    block.y = Math.max(0, Math.min(600 - block.h, block.y));
+                }
+                // Verifica se alcançou objetivo
+                if (block.x < gameData.goal.x + gameData.goal.w && block.x + block.w > gameData.goal.x &&
+                    block.y < gameData.goal.y + gameData.goal.h && block.y + block.h > gameData.goal.y) {
+                    completeMainChallenge('1,1');
+                }
+            } else if (currentMainGame === 'agility') {
+                updateAgilityHUD();
+                agilityItems.forEach(item => {
+                    if (!item.collected && Math.hypot(player.x - item.x, player.y - item.y) < 35) {
+                        item.collected = true;
+                        agilityCollected++;
+                        createParticle(item.x, item.y, '#FFD700');
+                        if (agilityCollected >= agilityChallenge.targetCount) {
+                            agilityChallenge.completed = true;
+                            showToast("⚡ Desafio de Agilidade Completo!");
+                            gameState = 'EXPLORING';
+                            currentMainGame = null;
+                            minigameHUD.style.display = 'none';
+                        }
+                    }
+                });
+            }
+        }
+        
+        if (gameState === 'EXPLORING' || gameState === 'CHALLENGE') {
+            let ax = 0, ay = 0;
+            if (keys['ArrowUp'] || keys['KeyW']) ay -= 1;
+            if (keys['ArrowDown'] || keys['KeyS']) ay += 1;
+            if (keys['ArrowLeft'] || keys['KeyA']) ax -= 1;
+            if (keys['ArrowRight'] || keys['KeyD']) ax += 1;
+
+            if (ax !== 0 || ay !== 0) {
+                const mag = Math.hypot(ax, ay);
+                player.vx += (ax / mag) * 0.8;
+                player.vy += (ay / mag) * 0.8;
+                player.isMoving = true;
+            } else {
+                player.isMoving = false;
+            }
+
+            player.vx *= player.friction;
+            player.vy *= player.friction;
+            player.x += player.vx;
+            player.y += player.vy;
+
+            // Transição entre mapas (apenas em EXPLORING)
+            if (gameState === 'EXPLORING') {
+                if (player.x > 780 && currentMap.x < 1) { currentMap.x++; player.x = 20; updateUI(); }
+                if (player.x < 20 && currentMap.x > 0) { currentMap.x--; player.x = 780; updateUI(); }
+                if (player.y > 580 && currentMap.y < 1) { currentMap.y++; player.y = 20; updateUI(); }
+                if (player.y < 20 && currentMap.y > 0) { currentMap.y--; player.y = 580; updateUI(); }
+            }
+
+            player.x = Math.max(0, Math.min(800, player.x));
+            player.y = Math.max(0, Math.min(600, player.y));
+        }
+
+        // Dica de navegação
+        if (gameState === 'EXPLORING') {
+            let hint = "";
+            if (player.x > 700 && currentMap.x < 1) hint = "→ Floresta Esmeralda →";
+            else if (player.x < 100 && currentMap.x > 0) hint = "← Vila da Harmonia ←";
+            else if (player.y > 500 && currentMap.y < 1) hint = "↓ Baía do Sol ↓";
+            else if (player.y < 100 && currentMap.y > 0) hint = "↑ Vila da Harmonia ↑";
+            else hint = "Use WASD ou Setas para mover • Espaço para interagir";
+            navHint.textContent = hint;
+        } else {
+            navHint.textContent = "";
+        }
+
+        particles.forEach(p => {
+            p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+        });
+        particles = particles.filter(p => p.life > 0);
+    }
+
+    function draw() {
+        const area = areas[`${currentMap.x},${currentMap.y}`];
+        ctx.fillStyle = area.color;
+        ctx.fillRect(0, 0, 800, 600);
+
+        if (currentMap.x === 0 && currentMap.y === 0) {
+            ctx.fillStyle = PALETTE.path;
+            ctx.fillRect(0, 270, 800, 60);
+            ctx.fillRect(370, 0, 60, 600);
+        }
+
+        // Portais
+        ctx.fillStyle = '#f1c40f';
+        ctx.globalAlpha = 0.3;
+        if (currentMap.x < 1) ctx.fillRect(780, 250, 20, 100);
+        if (currentMap.x > 0) ctx.fillRect(0, 250, 20, 100);
+        if (currentMap.y < 1) ctx.fillRect(350, 580, 100, 20);
+        if (currentMap.y > 0) ctx.fillRect(350, 0, 100, 20);
+        ctx.globalAlpha = 1.0;
+
+        ctx.fillStyle = 'rgba(0,0,0,0.1)';
+        getScenery(currentMap.x, currentMap.y).forEach(s => {
+            ctx.beginPath(); ctx.arc(s.x, s.y, s.size, 0, Math.PI*2); ctx.fill();
+        });
+
+        drawCollectibles();
+        drawNPCs();
+        drawMinigame(); // Desenha elementos do minigame ativo
+        drawPlayer();
+
+        particles.forEach(p => {
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = p.life;
+            ctx.fillRect(p.x, p.y, 4, 4);
+            ctx.globalAlpha = 1.0;
+        });
+
+        const grad = ctx.createRadialGradient(400,300, 100, 400,300, 600);
+        grad.addColorStop(0, 'transparent');
+        grad.addColorStop(1, 'rgba(0,0,0,0.2)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0,0,800,600);
+    }
+
+    // Listener para o Memory Game (clique nas cartas)
+    canvas.addEventListener('click', e => {
+        if (gameState === 'CHALLENGE' && currentMainGame === 'memory') {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+            
+            const cards = gameData.cards;
+            const cardW = 80, cardH = 100;
+            const startX = 200, startY = 150;
+            
+            for (let i = 0; i < cards.length; i++) {
+                const col = i % 4;
+                const row = Math.floor(i / 4);
+                const x = startX + col * (cardW + 10);
+                const y = startY + row * (cardH + 10);
+                
+                if (mouseX >= x && mouseX <= x+cardW && mouseY >= y && mouseY <= y+cardH) {
+                    const card = cards[i];
+                    if (card.matched || card.flipped || gameData.lock) return;
+                    
+                    if (gameData.firstIndex === null) {
+                        card.flipped = true;
+                        gameData.firstIndex = i;
+                    } else if (gameData.secondIndex === null && i !== gameData.firstIndex) {
+                        card.flipped = true;
+                        gameData.secondIndex = i;
+                        
+                        const card1 = cards[gameData.firstIndex];
+                        const card2 = cards[gameData.secondIndex];
+                        
+                        if (card1.symbol === card2.symbol) {
+                            card1.matched = true;
+                            card2.matched = true;
+                            gameData.pairsFound++;
+                            minigameProgress.textContent = `${gameData.pairsFound}/4`;
+                            gameData.firstIndex = null;
+                            gameData.secondIndex = null;
+                            
+                            if (gameData.pairsFound === 4) {
+                                completeMainChallenge('0,0');
+                            }
+                        } else {
+                            gameData.lock = true;
+                            setTimeout(() => {
+                                card1.flipped = false;
+                                card2.flipped = false;
+                                gameData.firstIndex = null;
+                                gameData.secondIndex = null;
+                                gameData.lock = false;
+                            }, 800);
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    });
+
+    if (!CanvasRenderingContext2D.prototype.roundRect) {
+        CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+            if (w < 2 * r) r = w / 2; if (h < 2 * r) r = h / 2;
+            this.beginPath(); this.moveTo(x + r, y);
+            this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r);
+            this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r);
+            this.closePath(); return this;
+        };
+    }
+
+    updateUI();
+    loop();
+
+    function loop() {
+        frameCount++;
+        update();
+        draw();
+        requestAnimationFrame(loop);
+    }
+</script>
+</body>
+</html>
